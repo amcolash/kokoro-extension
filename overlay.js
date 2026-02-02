@@ -75,7 +75,7 @@ speedSelect.addEventListener('change', (e) => {
 audioEl.addEventListener('ratechange', () => {
     // Sync dropdown if changed externally
     if (Math.abs(audioEl.playbackRate - parseFloat(speedSelect.value)) > 0.1) {
-        speedSelect.value = "1.0"; // Fallback or find closest
+        speedSelect.value = '1.0'; // Fallback or find closest
     }
 });
 
@@ -92,7 +92,7 @@ audioEl.addEventListener('ended', () => {
 
 audioEl.addEventListener('play', () => {
     isPaused = false;
-    playPauseBtn.textContent = "Pause";
+    playPauseBtn.textContent = 'Pause';
 });
 
 audioEl.addEventListener('pause', () => {
@@ -108,7 +108,7 @@ audioEl.addEventListener('pause', () => {
     }
 
     isPaused = true;
-    playPauseBtn.textContent = "Play";
+    playPauseBtn.textContent = 'Play';
 });
 
 // --- Logic ---
@@ -120,13 +120,23 @@ window.addEventListener('message', (event) => {
         if (titleEl) {
             titleEl.textContent = event.data.title;
         }
+    } else if (event.data && event.data.type === 'SIDEBAR_STATE') {
+        // Handle sidebar visibility state from parent
+        const headerEl = document.querySelector('.header');
+        if (headerEl) {
+            if (event.data.hidden) {
+                headerEl.style.paddingLeft = '45px';
+            } else {
+                headerEl.style.paddingLeft = '';
+            }
+        }
     }
 });
 
 async function initialize() {
     window.focus();
     retryBtn.style.display = 'none';
-    statusEl.textContent = "Initializing...";
+    statusEl.textContent = 'Initializing...';
 
     // Clear state
     sentences = [];
@@ -134,7 +144,20 @@ async function initialize() {
     audioManager.clear();
     textDisplay.textContent = '';
 
-    const data = await browser.storage.local.get(['pendingText', 'pendingContent', 'pendingVoice', 'pendingApiUrl', 'pendingTitle', 'defaultSpeed', 'defaultVolume', 'autoScroll', 'pendingCustomPronunciations', 'theme', 'pendingStartIndex', 'pendingAutoplay']);
+    const data = await browser.storage.local.get([
+        'pendingText',
+        'pendingContent',
+        'pendingVoice',
+        'pendingApiUrl',
+        'pendingTitle',
+        'defaultSpeed',
+        'defaultVolume',
+        'autoScroll',
+        'pendingCustomPronunciations',
+        'theme',
+        'pendingStartIndex',
+        'pendingAutoplay',
+    ]);
 
     const autoScroll = data.autoScroll || false;
     window.kokoroAutoScroll = autoScroll;
@@ -142,12 +165,12 @@ async function initialize() {
     // Check for URL params
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('waitForData') === 'true' && !window.hasReceivedData) {
-        statusEl.textContent = "Waiting for document...";
+        statusEl.textContent = 'Waiting for document...';
         return;
     }
 
     if (!data.pendingText) {
-        statusEl.textContent = "Extracting article...";
+        statusEl.textContent = 'Extracting article...';
         return;
     }
 
@@ -162,7 +185,7 @@ async function initialize() {
     // Set custom pronunciations for the text processor
     window.kokoroCustomPronunciations = data.pendingCustomPronunciations || {};
 
-    titleEl.textContent = data.pendingTitle || "Kokoro TTS";
+    titleEl.textContent = data.pendingTitle || 'Kokoro TTS';
 
     // Set defaults
     if (data.defaultSpeed) {
@@ -198,10 +221,10 @@ async function initialize() {
 
     renderText();
 
-    const startSentenceIndex = sentences.findIndex(s => s.blockIndex === (data.pendingStartIndex || 0));
+    const startSentenceIndex = sentences.findIndex((s) => s.blockIndex === (data.pendingStartIndex || 0));
     const initialIndex = startSentenceIndex !== -1 ? startSentenceIndex : 0;
 
-    // Default to true for regular websites (where pendingAutoplay is missing), 
+    // Default to true for regular websites (where pendingAutoplay is missing),
     // but respect the EPUB reader's preference if provided.
     const shouldAutoplay = data.pendingAutoplay !== false;
     navigate(initialIndex, shouldAutoplay);
@@ -216,7 +239,7 @@ function renderText() {
 
     let currentList = null; // To manage sequential list items
 
-    window.renderData.forEach(block => {
+    window.renderData.forEach((block) => {
         // If we switch away from list items, or change depth/type, we might break the list chain.
         // Simple logic: If not list item, currentList becomes null.
         if (block.type !== 'list-item') {
@@ -296,18 +319,18 @@ function renderText() {
 
             // Basic table styling injection
             const tables = div.querySelectorAll('table');
-            tables.forEach(table => {
+            tables.forEach((table) => {
                 // Ensure table fits container width at least visually
                 table.style.minWidth = '100%';
                 table.style.borderCollapse = 'collapse';
                 table.style.fontFamily = 'sans-serif';
                 table.style.fontSize = '0.9em';
 
-                table.querySelectorAll('th, td').forEach(cell => {
+                table.querySelectorAll('th, td').forEach((cell) => {
                     cell.style.border = '1px solid var(--border-color)';
                     cell.style.padding = '8px 12px';
                 });
-                table.querySelectorAll('th').forEach(header => {
+                table.querySelectorAll('th').forEach((header) => {
                     header.style.backgroundColor = 'var(--header-bg)';
                     header.style.fontWeight = 'bold';
                 });
@@ -315,7 +338,7 @@ function renderText() {
 
             // Figure styling
             const figures = div.querySelectorAll('figure');
-            figures.forEach(fig => {
+            figures.forEach((fig) => {
                 fig.style.margin = '0';
                 fig.style.textAlign = 'center';
                 const img = fig.querySelector('img');
@@ -338,12 +361,16 @@ function renderText() {
             let container;
             if (block.type === 'list-item') {
                 // List logic: Check if we need a new list container (ul/ol)
-                if (!currentList || currentList.dataset.listType !== block.listType || parseInt(currentList.dataset.depth) !== block.depth) {
+                if (
+                    !currentList ||
+                    currentList.dataset.listType !== block.listType ||
+                    parseInt(currentList.dataset.depth) !== block.depth
+                ) {
                     currentList = document.createElement(block.listType === 'ol' ? 'ol' : 'ul');
                     currentList.dataset.listType = block.listType || 'ul';
                     currentList.dataset.depth = block.depth || 0;
                     // Indentation based on depth
-                    currentList.style.paddingLeft = (20 + (block.depth * 20)) + 'px';
+                    currentList.style.paddingLeft = 20 + block.depth * 20 + 'px';
                     currentList.style.margin = '0 0 16px 0'; // Add spacing below the list
                     textDisplay.appendChild(currentList);
                 }
@@ -379,7 +406,7 @@ function renderText() {
                 textDisplay.appendChild(container);
             }
 
-            block.sentences.forEach(s => {
+            block.sentences.forEach((s) => {
                 const span = document.createElement('span');
                 // Use HTML fragment if available, else text
                 if (s.html) {
@@ -418,26 +445,26 @@ function renderText() {
 function pause() {
     isPaused = true;
     audioEl.pause();
-    playPauseBtn.textContent = "Play";
+    playPauseBtn.textContent = 'Play';
 }
 
 function resume() {
     isPaused = false;
-    audioEl.play().catch(e => {
+    audioEl.play().catch((e) => {
         if (e.name === 'NotAllowedError') {
             isPaused = true;
-            playPauseBtn.textContent = "Play";
+            playPauseBtn.textContent = 'Play';
             return;
         }
-        console.warn("Resume failed", e);
+        console.warn('Resume failed', e);
     });
-    playPauseBtn.textContent = "Pause";
+    playPauseBtn.textContent = 'Pause';
 }
 
 async function navigate(index, forcePlay = null) {
     if (index < 0) index = 0;
     if (index >= sentences.length) {
-        statusEl.textContent = "Done";
+        statusEl.textContent = 'Done';
         return;
     }
 
@@ -456,7 +483,7 @@ async function navigate(index, forcePlay = null) {
 
     // Restore our intended state (since pause() listener sets isPaused = true)
     isPaused = intendedPausedState;
-    playPauseBtn.textContent = isPaused ? "Play" : "Pause";
+    playPauseBtn.textContent = isPaused ? 'Play' : 'Pause';
 
     // Update highlight
     if (sentences[currentIndex] && sentences[currentIndex].element) {
@@ -467,23 +494,32 @@ async function navigate(index, forcePlay = null) {
     currentSentence.element.classList.add('highlight');
 
     // Scroll overlay into view
-    currentSentence.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    currentSentence.element.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+    });
 
     // Scroll origin page if enabled
     if (window.kokoroAutoScroll && currentSentence.text) {
-        window.parent.postMessage({
-            action: 'KOKORO_SCROLL_TO_BLOCK',
-            text: currentSentence.text
-        }, '*');
+        window.parent.postMessage(
+            {
+                action: 'KOKORO_SCROLL_TO_BLOCK',
+                text: currentSentence.text,
+            },
+            '*',
+        );
     }
 
     // Emit progress event for parent (reader.js)
     const blockIndex = sentences[currentIndex].blockIndex;
     if (window.parent) {
-        window.parent.postMessage({
-            type: 'KOKORO_READING_PROGRESS',
-            blockIndex: blockIndex
-        }, '*');
+        window.parent.postMessage(
+            {
+                type: 'KOKORO_READING_PROGRESS',
+                blockIndex: blockIndex,
+            },
+            '*',
+        );
     }
 
     // Update Progress
@@ -518,19 +554,19 @@ async function navigate(index, forcePlay = null) {
         audioEl.src = blobUrl;
 
         if (!isPaused) {
-            audioEl.play().catch(e => {
+            audioEl.play().catch((e) => {
                 // Ignore expected interruptions during rapid navigation
                 if (e.name === 'AbortError' || e.message.includes('interrupted')) return;
                 if (e.name === 'NotAllowedError') {
                     isPaused = true;
-                    playPauseBtn.textContent = "Play";
+                    playPauseBtn.textContent = 'Play';
                     return;
                 }
-                console.warn("Play failed", e, e.name);
+                console.warn('Play failed', e, e.name);
             });
-            playPauseBtn.textContent = "Pause";
+            playPauseBtn.textContent = 'Pause';
         } else {
-            playPauseBtn.textContent = "Play";
+            playPauseBtn.textContent = 'Play';
         }
 
         audioEl.playbackRate = parseFloat(speedSelect.value); // Re-apply speed
@@ -538,11 +574,10 @@ async function navigate(index, forcePlay = null) {
         // Prefetch next
         audioManager.prefetch(currentIndex + 1);
         audioManager.prefetch(currentIndex + 2);
-
     } catch (e) {
         spinnerEl.style.display = 'none'; // Ensure spinner hidden on error
-        console.error("Playback error", e);
-        statusEl.textContent = "Error playing audio.";
+        console.error('Playback error', e);
+        statusEl.textContent = 'Error playing audio.';
     }
 }
 

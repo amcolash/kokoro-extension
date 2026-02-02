@@ -16,7 +16,6 @@ let flatToc = []; // Flattened list for Prev/Next navigation
 const prevChapterBtn = document.getElementById('prevChapter');
 const nextChapterBtn = document.getElementById('nextChapter');
 
-
 // Clear stale storage on load to prevent ghost audio
 browser.storage.local.remove(['pendingText', 'pendingContent', 'pendingVoice', 'pendingTitle']).catch(console.error);
 
@@ -31,7 +30,7 @@ fileInput.addEventListener('change', (e) => {
 });
 
 // Drag and Drop Handling
-['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach((eventName) => {
     dropZone.addEventListener(eventName, preventDefaults, false);
 });
 
@@ -40,11 +39,11 @@ function preventDefaults(e) {
     e.stopPropagation();
 }
 
-['dragenter', 'dragover'].forEach(eventName => {
+['dragenter', 'dragover'].forEach((eventName) => {
     dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-active'), false);
 });
 
-['dragleave', 'drop'].forEach(eventName => {
+['dragleave', 'drop'].forEach((eventName) => {
     dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-active'), false);
 });
 
@@ -66,13 +65,16 @@ async function handleFile(file) {
     try {
         if (file.type === 'application/epub+zip' || file.name.endsWith('.epub')) {
             await loadEpub(file);
+        } else if (file.type === 'text/plain' || file.name.endsWith('.txt')) {
+            await loadTextFile(file);
+        } else if (file.type === 'text/markdown' || file.name.endsWith('.md')) {
+            await loadMarkdownFile(file);
         } else {
-            throw new Error('Unsupported file type. Please select EPUB.');
+            throw new Error('Unsupported file type. Please select EPUB, TXT, or MD files.');
         }
 
         // Check if loading was successful before hiding overlay
         filePickerOverlay.style.display = 'none';
-
     } catch (err) {
         console.error(err);
         errorMsg.textContent = err.message;
@@ -103,26 +105,128 @@ async function loadEpub(file) {
         try {
             await book.ready;
 
-            loadingStatus.textContent = "Scanning for chapters...";
+            loadingStatus.textContent = 'Scanning for chapters...';
             loadingStatus.style.display = 'block';
 
             // Try to enrich TOC with hidden subchapters from spine
             const toc = await getEnrichedToc(book);
             currentToc = toc; // Store globally
+
+            // Show sidebar for EPUB files
+            appContainer.classList.remove('sidebar-hidden');
+            appContainer.classList.remove('no-chapters');
+            document.getElementById('showSidebarBtn').style.display = 'none';
+
             renderChapterList(toc);
 
             // Check if loading was successful before hiding overlay
             filePickerOverlay.style.display = 'none';
-
         } catch (err) {
-            console.error("EPUB Loading Error:", err);
-            errorMsg.textContent = "Failed to load EPUB: " + err.message;
+            console.error('EPUB Loading Error:', err);
+            errorMsg.textContent = 'Failed to load EPUB: ' + err.message;
             errorMsg.style.display = 'block';
         } finally {
             loadingStatus.style.display = 'none';
         }
     };
     reader.readAsArrayBuffer(file);
+}
+
+async function loadTextFile(file) {
+    await loadPlainTextFile(file, 'text');
+}
+
+async function loadMarkdownFile(file) {
+    await loadPlainTextFile(file, 'markdown');
+}
+
+async function loadPlainTextFile(file, type) {
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        const content = e.target.result;
+
+        try {
+            loadingStatus.textContent = `Processing ${type} file...`;
+            loadingStatus.style.display = 'block';
+
+            // Split text into paragraphs for better processing
+            const paragraphs = content.split(/\n\s*\n/).filter((p) => p.trim());
+            const blocks = [];
+
+            // Create blocks for each paragraph
+            paragraphs.forEach((paragraph, idx) => {
+                const blockId = `${type}-block-${idx}`;
+                const cleanText = paragraph.trim();
+                let htmlContent = paragraph.replace(/\n/g, '<br>');
+
+                // Apply markdown rendering if this is a markdown file
+                if (type === 'markdown') {
+                    htmlContent = renderMarkdown(cleanText);
+                }
+
+                blocks.push({
+                    type: 'text',
+                    ids: [blockId],
+                    id: blockId,
+                    html: htmlContent,
+                    content: cleanText,
+                });
+            });
+
+            // No TOC needed for text/markdown files
+            currentToc = [];
+            currentChapterBlocks = blocks;
+
+            // Hide sidebar since there are no chapters
+            appContainer.classList.add('sidebar-hidden');
+            appContainer.classList.add('no-chapters');
+            document.getElementById('showSidebarBtn').style.display = 'none';
+
+            // Load the entire document
+            const title = file.name.replace(/\.[^/.]+$/, '') || `${type} Document`;
+            const fullText = blocks.map((b) => b.content).join(' ');
+            await sendToPlayer(blocks, title, fullText.substring(0, 100), 0);
+
+            filePickerOverlay.style.display = 'none';
+        } catch (err) {
+            console.error(`${type} Loading Error:`, err);
+            errorMsg.textContent = `Failed to load ${type} file: ` + err.message;
+            errorMsg.style.display = 'block';
+        } finally {
+            loadingStatus.style.display = 'none';
+        }
+    };
+    reader.readAsText(file);
+}
+
+// Simple markdown renderer - keep it basic
+function renderMarkdown(text) {
+    let html = text;
+
+    // Headers
+    html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+    html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+    html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+
+    // Bold and italic
+    html = html.replace(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>');
+    html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+
+    // Code blocks and inline code
+    html = html.replace(/```[\s\S]*?```/g, (match) => {
+        const code = match.slice(3, -3).trim();
+        return `<pre><code>${code}</code></pre>`;
+    });
+    html = html.replace(/`(.*?)`/g, '<code>$1</code>');
+
+    // Links
+    html = html.replace(/\[([^\]]+)\]\(([^\)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+
+    // Line breaks
+    html = html.replace(/\n/g, '<br>');
+
+    return html;
 }
 
 /**
@@ -135,7 +239,7 @@ async function getEnrichedToc(book) {
     // Map of href (no hash) -> label from original TOC
     const tocMap = new Map();
     const collectHrefs = (items) => {
-        items.forEach(item => {
+        items.forEach((item) => {
             if (item.href) {
                 const base = item.href.split('#')[0];
                 tocMap.set(base, item.label.trim());
@@ -160,7 +264,7 @@ async function getEnrichedToc(book) {
             if (headings.length === 0) {
                 if (tocMap.has(href)) {
                     const label = tocMap.get(href);
-                    if (!enriched.some(e => e.label === label)) {
+                    if (!enriched.some((e) => e.label === label)) {
                         currentMain = { label, href, subitems: [] };
                         enriched.push(currentMain);
                     }
@@ -177,10 +281,21 @@ async function getEnrichedToc(book) {
                 let foundId = h.id;
 
                 // Check preceding element for anchor with ID (common in EPUB)
-                if (!foundId && h.previousElementSibling && h.previousElementSibling.tagName.toLowerCase() === 'a' && h.previousElementSibling.id) {
+                if (
+                    !foundId &&
+                    h.previousElementSibling &&
+                    h.previousElementSibling.tagName.toLowerCase() === 'a' &&
+                    h.previousElementSibling.id
+                ) {
                     foundId = h.previousElementSibling.id;
                 }
-                if (!foundId && h.previousElementSibling && h.previousElementSibling.tagName.toLowerCase() === 'div' && h.previousElementSibling.id && !h.previousElementSibling.textContent.trim()) {
+                if (
+                    !foundId &&
+                    h.previousElementSibling &&
+                    h.previousElementSibling.tagName.toLowerCase() === 'div' &&
+                    h.previousElementSibling.id &&
+                    !h.previousElementSibling.textContent.trim()
+                ) {
                     foundId = h.previousElementSibling.id;
                 }
 
@@ -211,10 +326,10 @@ async function getEnrichedToc(book) {
                 }
             }
         } catch (e) {
-            console.warn("Failed to scan section", href, e);
+            console.warn('Failed to scan section', href, e);
             if (tocMap.has(href)) {
                 const label = tocMap.get(href);
-                if (!enriched.some(e => e.label === label)) {
+                if (!enriched.some((e) => e.label === label)) {
                     currentMain = { label, href, subitems: [] };
                     enriched.push(currentMain);
                 }
@@ -238,7 +353,7 @@ function renderChapterList(toc) {
         const itemEl = document.createElement('div');
         itemEl.className = 'chapter-item';
         itemEl.dataset.href = item.href;
-        itemEl.style.paddingLeft = `${10 + (level * 20)}px`;
+        itemEl.style.paddingLeft = `${10 + level * 20}px`;
 
         const children = item.subitems || item.items || [];
         const hasChildren = children.length > 0;
@@ -261,17 +376,19 @@ function renderChapterList(toc) {
 
         const label = document.createElement('span');
         label.className = 'chapter-label';
-        label.textContent = (item.label || "Untitled").trim();
+        label.textContent = (item.label || 'Untitled').trim();
         itemEl.appendChild(label);
 
         itemEl.addEventListener('click', () => {
-            document.querySelectorAll('.chapter-item').forEach(d => d.classList.remove('active'));
+            document.querySelectorAll('.chapter-item').forEach((d) => d.classList.remove('active'));
             itemEl.classList.add('active');
             currentActiveHref = item.href;
             updateNavButtons();
             if (book) {
                 loadEpubChapter(item.href, item.label);
             }
+            // Text/Markdown files are already loaded as single documents,
+            // so no additional loading is needed on chapter click
         });
 
         container.appendChild(itemEl);
@@ -280,7 +397,7 @@ function renderChapterList(toc) {
         if (hasChildren) {
             const subList = document.createElement('div');
             subList.className = 'sub-items';
-            children.forEach(sub => {
+            children.forEach((sub) => {
                 const subItem = createItem(sub, level + 1);
                 subList.appendChild(subItem);
             });
@@ -290,11 +407,11 @@ function renderChapterList(toc) {
         return container;
     };
 
-    toc.forEach(item => createItem(item));
+    toc.forEach((item) => createItem(item));
 
     // Navigation Button Listeners
     prevChapterBtn.addEventListener('click', () => {
-        const currentIndex = flatToc.findIndex(item => item.href === currentActiveHref);
+        const currentIndex = flatToc.findIndex((item) => item.href === currentActiveHref);
         if (currentIndex > 0) {
             const prevItem = flatToc[currentIndex - 1];
             const el = document.querySelector(`.chapter-item[data-href="${prevItem.href}"]`);
@@ -303,7 +420,7 @@ function renderChapterList(toc) {
     });
 
     nextChapterBtn.addEventListener('click', () => {
-        const currentIndex = flatToc.findIndex(item => item.href === currentActiveHref);
+        const currentIndex = flatToc.findIndex((item) => item.href === currentActiveHref);
         if (currentIndex !== -1 && currentIndex < flatToc.length - 1) {
             const nextItem = flatToc[currentIndex + 1];
             const el = document.querySelector(`.chapter-item[data-href="${nextItem.href}"]`);
@@ -327,7 +444,7 @@ function renderChapterList(toc) {
 }
 
 function updateNavButtons() {
-    const currentIndex = flatToc.findIndex(item => item.href === currentActiveHref);
+    const currentIndex = flatToc.findIndex((item) => item.href === currentActiveHref);
     prevChapterBtn.disabled = currentIndex <= 0;
     nextChapterBtn.disabled = currentIndex === -1 || currentIndex >= flatToc.length - 1;
 }
@@ -341,7 +458,7 @@ async function loadEpubChapter(href, title) {
     // We want to load all sections from startSection until the next EXPLICIT TOC entry
     const tocHrefs = new Set();
     const collectHrefs = (items) => {
-        items.forEach(item => {
+        items.forEach((item) => {
             if (item.href) tocHrefs.add(item.href.split('#')[0]);
             const children = item.subitems || item.items || [];
             collectHrefs(children);
@@ -397,20 +514,20 @@ async function loadEpubChapter(href, title) {
     let startIndex = 0;
 
     if (fragment) {
-        console.log("Searching for fragment:", fragment);
-        const idx = mergedBlocks.findIndex(b => b.ids && b.ids.includes(fragment));
+        console.log('Searching for fragment:', fragment);
+        const idx = mergedBlocks.findIndex((b) => b.ids && b.ids.includes(fragment));
         if (idx !== -1) {
             startIndex = idx;
-            console.log("Found fragment at block index:", idx);
+            console.log('Found fragment at block index:', idx);
         } else {
-            console.warn("Fragment not found in merged blocks:", fragment);
-            const allAvailableIds = mergedBlocks.flatMap(b => b.ids || []);
-            console.log("Available IDs in merged blocks:", allAvailableIds);
+            console.warn('Fragment not found in merged blocks:', fragment);
+            const allAvailableIds = mergedBlocks.flatMap((b) => b.ids || []);
+            console.log('Available IDs in merged blocks:', allAvailableIds);
         }
     }
 
-    const fullText = mergedBlocks.map(b => b.content).join(' ');
-    await sendToPlayer(mergedBlocks, title || "Chapter", fullText.substring(0, 100), startIndex);
+    const fullText = mergedBlocks.map((b) => b.content).join(' ');
+    await sendToPlayer(mergedBlocks, title || 'Chapter', fullText.substring(0, 100), startIndex);
 }
 
 // --- Content Processing & Extraction ---
@@ -426,12 +543,12 @@ async function extractBlocks(section, bodyElement) {
             if (src && book) {
                 try {
                     // Resolve relative path within the EPUB
-                    const baseUrl = new URL(section.url || section.href, "http://temp/").href;
+                    const baseUrl = new URL(section.url || section.href, 'http://temp/').href;
                     const absolutePath = new URL(src, baseUrl).pathname;
                     const url = await book.archive.createUrl(absolutePath);
                     img.src = url;
                 } catch (e) {
-                    console.warn("Failed to resolve image", src, e);
+                    console.warn('Failed to resolve image', src, e);
                 }
             }
         }
@@ -463,7 +580,7 @@ async function extractBlocks(section, bodyElement) {
             if (['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote'].includes(tagName)) {
                 // Collect IDs/names from children too
                 const descendantWithIds = node.querySelectorAll('[id], [name]');
-                descendantWithIds.forEach(el => {
+                descendantWithIds.forEach((el) => {
                     const id = el.id || el.getAttribute('name');
                     if (id && !usedIds.has(id)) {
                         pendingIds.push(id);
@@ -472,14 +589,18 @@ async function extractBlocks(section, bodyElement) {
                 });
 
                 blocks.push({
-                    type: (tagName === 'p' || tagName === 'li' || tagName === 'blockquote') ? 'text' : tagName,
+                    type: tagName === 'p' || tagName === 'li' || tagName === 'blockquote' ? 'text' : tagName,
                     ids: [...pendingIds],
                     html: node.innerHTML,
-                    content: node.textContent.trim()
+                    content: node.textContent.trim(),
                 });
                 pendingIds = []; // Reset after assigning to a block
             } else if (tagName === 'img') {
-                blocks.push({ type: 'image', src: node.src, ids: [...pendingIds] });
+                blocks.push({
+                    type: 'image',
+                    src: node.src,
+                    ids: [...pendingIds],
+                });
                 pendingIds = [];
             } else {
                 for (const child of node.childNodes) {
@@ -489,7 +610,12 @@ async function extractBlocks(section, bodyElement) {
         } else if (node.nodeType === Node.TEXT_NODE) {
             const text = node.textContent.trim();
             if (text && node.parentElement === bodyElement) {
-                blocks.push({ type: 'text', content: text, html: text, ids: [...pendingIds] });
+                blocks.push({
+                    type: 'text',
+                    content: text,
+                    html: text,
+                    ids: [...pendingIds],
+                });
                 pendingIds = [];
             }
         }
@@ -497,11 +623,11 @@ async function extractBlocks(section, bodyElement) {
     walk(bodyElement);
 
     // Fallback for reader.js legacy: also provide a single 'id' property (the first one)
-    blocks.forEach(b => {
+    blocks.forEach((b) => {
         if (b.ids && b.ids.length > 0) {
             b.id = b.ids[0];
         } else {
-            b.id = "";
+            b.id = '';
         }
     });
 
@@ -536,8 +662,8 @@ function updateActiveChapter(blockIndex) {
             if (itemHash && block.ids.includes(itemHash)) {
                 return item;
             }
-            // If item has no hash, it points to the start of the file. 
-            // We usually don't rely on this for *updates* unless we are at block 0, 
+            // If item has no hash, it points to the start of the file.
+            // We usually don't rely on this for *updates* unless we are at block 0,
             // but the initial load handles block 0. Here we care about specific anchors.
 
             if (item.subitems && item.subitems.length > 0) {
@@ -554,7 +680,7 @@ function updateActiveChapter(blockIndex) {
         currentActiveHref = bestMatch.href;
 
         // 1. Update Sidebar
-        document.querySelectorAll('.chapter-item').forEach(d => d.classList.remove('active'));
+        document.querySelectorAll('.chapter-item').forEach((d) => d.classList.remove('active'));
         const activeItem = document.querySelector(`.chapter-item[data-href="${bestMatch.href}"]`);
         if (activeItem) {
             activeItem.classList.add('active');
@@ -573,10 +699,13 @@ function updateActiveChapter(blockIndex) {
 
         // 2. Update Overlay Title
         if (playerFrame && playerFrame.contentWindow) {
-            playerFrame.contentWindow.postMessage({
-                type: 'UPDATE_TITLE',
-                title: bestMatch.label
-            }, '*');
+            playerFrame.contentWindow.postMessage(
+                {
+                    type: 'UPDATE_TITLE',
+                    title: bestMatch.label,
+                },
+                '*',
+            );
         }
         updateNavButtons();
     }
@@ -587,15 +716,15 @@ async function sendToPlayer(content, title, textPreview, startIndex = 0) {
     const apiUrl = settings.apiUrl || 'http://127.0.0.1:8880/v1/';
 
     await browser.storage.local.set({
-        pendingText: textPreview || "Structured Content",
+        pendingText: textPreview || 'Structured Content',
         pendingContent: content,
         pendingVoice: settings.voice,
         pendingApiUrl: apiUrl,
-        pendingTitle: title || "Document",
+        pendingTitle: title || 'Document',
         pendingNormalizationOptions: settings.normalizationOptions,
         pendingCustomPronunciations: settings.customPronunciations,
         pendingStartIndex: startIndex,
-        pendingAutoplay: settings.autoplayReader === undefined ? false : settings.autoplayReader
+        pendingAutoplay: settings.autoplayReader === undefined ? false : settings.autoplayReader,
     });
 
     playerFrame.contentWindow.postMessage('RELOAD_DATA', '*');
@@ -603,7 +732,6 @@ async function sendToPlayer(content, title, textPreview, startIndex = 0) {
 
 window.addEventListener('message', (event) => {
     if (event.data === 'CLOSE_KOKORO_PLAYER') {
-        console.log("Player requested close");
+        console.log('Player requested close');
     }
 });
-
